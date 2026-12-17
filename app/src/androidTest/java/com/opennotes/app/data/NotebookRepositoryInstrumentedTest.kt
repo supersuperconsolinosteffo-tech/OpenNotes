@@ -2,6 +2,7 @@ package com.opennotes.app.data
 
 import android.content.ContentValues
 import android.content.Context
+import android.content.ContextWrapper
 import android.database.sqlite.SQLiteConstraintException
 import android.database.sqlite.SQLiteDatabase
 import androidx.ink.storage.decode
@@ -32,8 +33,9 @@ class NotebookRepositoryInstrumentedTest {
 
     @Before
     fun setUp() {
-        // Keep test data in the instrumentation APK's private database, not a user's app data.
-        appContext = InstrumentationRegistry.getInstrumentation().context.applicationContext
+        // The instrumentation APK context isolates its database, but has no Application of its own.
+        // Expose that same context as an application context for SQLiteOpenHelper.
+        appContext = InstrumentationDatabaseContext(InstrumentationRegistry.getInstrumentation().context)
         synchronized(sharedRepositoryLock) {
             if (sharedRepository == null) {
                 appContext.deleteDatabase(DATABASE_NAME)
@@ -267,5 +269,9 @@ class NotebookRepositoryInstrumentedTest {
         const val TIMEOUT_SECONDS = 15L
         val sharedRepositoryLock = Any()
         var sharedRepository: NotebookRepository? = null
+    }
+
+    private class InstrumentationDatabaseContext(base: Context) : ContextWrapper(base) {
+        override fun getApplicationContext(): Context = this
     }
 }

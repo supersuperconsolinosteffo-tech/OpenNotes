@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Iterable
@@ -146,7 +147,7 @@ def case_result(case: ET.Element) -> tuple[str, str]:
     return status, "\n".join(details)
 
 
-def report_junit(results_dir_text: str, connected_outcome: str) -> tuple[int, int, int, int, int, bool]:
+def report_junit(results_dir_text: str) -> tuple[int, int, int, int, int, bool]:
     results_dir = Path(results_dir_text)
     reports = junit_reports(results_dir)
     if not reports:
@@ -224,54 +225,76 @@ def emulator_processes() -> list[str]:
             if pid in own_pids:
                 continue
             comm = comm_file.read_text(encoding="utf-8", errors="replace").strip()
+            status_lines = (comm_file.parent / "status").read_text(encoding="utf-8", errors="replace").splitlines()
+            state_line = next((line for line in status_lines if line.startswith("State:")), "")
+            if state_line.split()[1:2] == ["Z"]:
+                continue
             if comm.startswith("emulator") or comm.startswith("qemu-system"):
                 found.append(f"pid {pid} ({comm})")
-        except (OSError, ValueError):
+        except (OSError, ValueError, IndexError):
             continue
     return found
 
 
+def adb_emulator_devices(adb: str) -> tuple[list[str], str]:
+    try:
+        result = subprocess.run([adb, "devices", "-l"], capture_output=True, text=True, timeout=20, check=False)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return [], str(error)
+    if result.returncode != 0:
+        return [], (result.stderr or result.stdout).strip() or f"adb exited {result.returncode}"
+    devices = []
+    for line in result.stdout.splitlines()[1:]:
+        fields = line.split()
+        if len(fields) >= 2 and fields[0].startswith("emulator-") and fields[1] == "device":
+            devices.append(fields[0])
+    return devices, ""
+
+
 def report_emulator_cleanup(connected_outcome: str) -> str:
     if connected_outcome not in {"success", "failure"}:
-        message = f"The emulator runner step outcome was {connected_outcome or 'unknown'}; no completed emulator lifecycle can be confirmed."
+        message = f"The emulator runner step outcome was {connected_outcome or 'unknown'}; no emulator run completed."
         annotate("notice", "Android emulator cleanup", message)
         return message
 
     adb = shutil.which("adb")
-    adb_error = ""
-    adb_devices: list[str] = []
-    if adb:
-        try:
-            result = subprocess.run([adb, "devices", "-l"], capture_output=True, text=True, timeout=20, check=False)
-            if result.returncode == 0:
-                for line in result.stdout.splitlines()[1:]:
-                    fields = line.split()
-                    if len(fields) >= 2 and fields[0].startswith("emulator-") and fields[1] == "device":
-                        adb_devices.append(fields[0])
+    deadline = time.monotonic() + 30
+    while True:
+        active_processes = emulator_processes()
+        if adb:
+            adb_devices, adb_error = adb_emulator_devices(adb)
+        else:
+            adb_devices, adb_error = [], "adb was not found on PATH"
+        if not active_processes and not adb_devices:
+            elapsed = time.monotonic() - (deadline - 30)
+            if adb_error:
+                message = (
+                    f"No emulator/QEMU process remained after {elapsed:.0f}s, "
+                    f"but ADB shutdown status could not be verified: {adb_error}."
+                )
+                annotate("warning", "Android emulator shutdown", message)
             else:
-                adb_error = (result.stderr or result.stdout).strip() or f"adb exited {result.returncode}"
-        except (OSError, subprocess.TimeoutExpired) as error:
-            adb_error = str(error)
-    else:
-        adb_error = "adb was not found on PATH"
+                message = (
+                    f"No emulator/QEMU process or online emulator device remained after the runner step "
+                    f"(confirmed after {elapsed:.0f}s)."
+                )
+                annotate("notice", "Android emulator shutdown", message)
+            return message
 
-    active_processes = emulator_processes()
-    if active_processes or adb_devices:
-        details = []
-        if active_processes:
-            details.append("emulator processes: " + ", ".join(active_processes))
-        if adb_devices:
-            details.append("online adb devices: " + ", ".join(adb_devices))
-        message = "Emulator activity remained after the runner step: " + "; ".join(details)
-        if adb_error:
-            message += f"; adb status: {adb_error}"
-        annotate("warning", "Android emulator shutdown", message)
-    elif adb_error:
-        message = f"No emulator or QEMU process was found, but ADB shutdown status could not be verified: {adb_error}."
-        annotate("warning", "Android emulator shutdown", message)
-    else:
-        message = "No emulator/QEMU process or online emulator device remained after the runner step."
-        annotate("notice", "Android emulator shutdown", message)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        time.sleep(min(2, remaining))
+
+    details = []
+    if active_processes:
+        details.append("emulator processes: " + ", ".join(active_processes))
+    if adb_devices:
+        details.append("online adb devices: " + ", ".join(adb_devices))
+    message = "Emulator activity remained 30 seconds after the runner step: " + "; ".join(details)
+    if adb_error:
+        message += f"; adb status: {adb_error}"
+    annotate("warning", "Android emulator shutdown", message)
     return message
 
 
@@ -303,7 +326,7 @@ def main() -> int:
 
     connected_outcome = os.environ.get("CONNECTED_OUTCOME", "unknown")
     results_dir = os.environ.get("RESULTS_DIR", "app/build/outputs/androidTest-results/connected")
-    total, passed, failed, errors, skipped, counts_available = report_junit(results_dir, connected_outcome)
+    total, passed, failed, errors, skipped, counts_available = report_junit(results_dir)
     if counts_available:
         summary_lines.append(
             f"Connected instrumentation tests: **{total} recorded, {passed} passed, "
