@@ -60,12 +60,28 @@ jobs:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
           validate-wrappers: true
 
-      - name: Assemble debug APK
-        id: assemble-debug
-        run: ./gradlew --no-daemon :app:assembleDebug
+      - name: Compile Android-test Kotlin sources
+        id: compile-android-test
+        run: |
+          set +e
+          ./gradlew --no-daemon --stacktrace :app:compileDebugAndroidTestKotlin > "$RUNNER_TEMP/android-test-compile.log" 2>&1
+          gradle_status=$?
+          cat "$RUNNER_TEMP/android-test-compile.log"
+          exit "$gradle_status"
+
+      - name: Report Android-test compilation result
+        if: always()
+        env:
+          COMPILE_OUTCOME: ${{ steps.compile-android-test.outcome }}
+          COMPILE_LOG: ${{ runner.temp }}/android-test-compile.log
+        run: python3 .github/scripts/report_android_instrumentation.py --compile-only
 
       - name: Run unit tests
         run: ./gradlew --no-daemon :app:testDebugUnitTest
+
+      - name: Assemble debug APK
+        id: assemble-debug
+        run: ./gradlew --no-daemon :app:assembleDebug
 
       - name: Upload debug APK
         if: ${{ !cancelled() && steps.assemble-debug.outcome == 'success' }}
@@ -78,6 +94,7 @@ jobs:
 
   connected-android-tests:
     name: Instrumentation tests on Android API 36
+    needs: debug-build-and-unit-tests
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -119,6 +136,15 @@ jobs:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
           validate-wrappers: true
 
+      - name: Compile Android-test Kotlin sources
+        id: compile-android-test
+        run: |
+          set +e
+          ./gradlew --no-daemon --stacktrace :app:compileDebugAndroidTestKotlin > "$RUNNER_TEMP/android-test-compile.log" 2>&1
+          gradle_status=$?
+          cat "$RUNNER_TEMP/android-test-compile.log"
+          exit "$gradle_status"
+
       - name: Enable KVM for the Android emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -126,6 +152,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
 
       - name: Run instrumentation tests in an API 36 emulator
+        id: run-instrumentation
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 36
@@ -134,7 +161,22 @@ jobs:
           emulator-boot-timeout: 600
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
-          script: ./gradlew --no-daemon --stacktrace :app:connectedDebugAndroidTest
+          script: |
+            set +e
+            ./gradlew --no-daemon --stacktrace :app:connectedDebugAndroidTest > "$RUNNER_TEMP/connected-android-tests.log" 2>&1
+            gradle_status=$?
+            cat "$RUNNER_TEMP/connected-android-tests.log"
+            exit "$gradle_status"
+
+      - name: Summarize instrumentation results and emulator cleanup
+        if: always()
+        env:
+          COMPILE_OUTCOME: ${{ steps.compile-android-test.outcome }}
+          COMPILE_LOG: ${{ runner.temp }}/android-test-compile.log
+          CONNECTED_OUTCOME: ${{ steps.run-instrumentation.outcome }}
+          CONNECTED_LOG: ${{ runner.temp }}/connected-android-tests.log
+          RESULTS_DIR: app/build/outputs/androidTest-results/connected
+        run: python3 .github/scripts/report_android_instrumentation.py
 
       - name: Upload instrumentation test results
         if: ${{ always() }}
