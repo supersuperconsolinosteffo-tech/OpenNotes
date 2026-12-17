@@ -161,12 +161,7 @@ jobs:
           emulator-boot-timeout: 600
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
-          script: |
-            set +e
-            ./gradlew --no-daemon --stacktrace :app:connectedDebugAndroidTest > "$RUNNER_TEMP/connected-android-tests.log" 2>&1
-            gradle_status=$?
-            cat "$RUNNER_TEMP/connected-android-tests.log"
-            exit "$gradle_status"
+          script: bash .github/scripts/run_connected_android_tests.sh
 
       - name: Summarize instrumentation results and emulator cleanup
         if: always()
