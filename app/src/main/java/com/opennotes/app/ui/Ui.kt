@@ -86,7 +86,13 @@ fun bodyText(context: Context, value: String, size: Float = 14f): TextView = Tex
 fun horizontalRow(context: Context, spacingPx: Int = 0): LinearLayout = LinearLayout(context).apply {
     orientation = LinearLayout.HORIZONTAL
     gravity = Gravity.CENTER_VERTICAL
-    if (spacingPx > 0) showDividers(LinearLayout.SHOW_DIVIDER_MIDDLE)
+    if (spacingPx > 0) {
+        setDividerDrawable(GradientDrawable().apply {
+            setColor(Color.TRANSPARENT)
+            setSize(spacingPx, 1)
+        })
+        setShowDividers(LinearLayout.SHOW_DIVIDER_MIDDLE)
+    }
 }
 
 fun verticalColumn(context: Context): LinearLayout = LinearLayout(context).apply {

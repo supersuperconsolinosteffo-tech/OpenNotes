@@ -1,6 +1,5 @@
 package com.opennotes.app.ui
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -14,7 +13,6 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
-import androidx.ink.authoring.ExperimentalInkViewTransformApi
 import androidx.ink.authoring.InProgressStrokeId
 import androidx.ink.authoring.InProgressStrokesFinishedListener
 import androidx.ink.authoring.InProgressStrokesView
@@ -126,6 +124,7 @@ internal class PageSurface(
                 grouped.forEach { (pageId, finished) -> onFinishedStrokes(pageId, finished) }
             }
         })
+        // The Ink overlay matches this view, so forwarded MotionEvents are already in view space.
         inkView.motionEventToViewTransform = Matrix()
         inkView.eagerInit()
         isFocusable = true
@@ -189,15 +188,11 @@ internal class PageSurface(
         inkView.cancelUnfinishedStrokes()
     }
 
-    @SuppressLint("RestrictedApi")
-    @OptIn(ExperimentalInkViewTransformApi::class)
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         recalculateGeometry()
     }
 
-    @SuppressLint("RestrictedApi")
-    @OptIn(ExperimentalInkViewTransformApi::class)
     private fun recalculateGeometry() {
         val current = page ?: return
         val margin = context.dp(22).toFloat()
@@ -213,8 +208,6 @@ internal class PageSurface(
         val viewToWorld = Matrix()
         if (!worldToView.invert(viewToWorld)) return
         geometry = PageGeometry(current.widthPoints, current.heightPoints, left, top, scale, worldToView, viewToWorld)
-        inkView.setViewToWorldTransform(viewToWorld)
-        inkView.motionEventToViewTransform = Matrix()
         paperView.setGeometry(geometry)
     }
 
@@ -362,6 +355,8 @@ internal class PageSurface(
                     (currentColor and 0x00ffffff) or 0x66000000
                 } else currentColor
                 val brush: Brush = InkBrushes.create(key, color, size)
+                // Ink alpha14 maps events into page-world coordinates here, then derives the
+                // inverse world-to-view transform for wet-stroke rendering in the overlay.
                 val id = inkView.startStroke(event, activePointerId, brush, currentGeometry.viewToWorld)
                 activeStrokeId = id
                 activeOwner = ActiveOwner.INK
@@ -485,7 +480,6 @@ private class PaperCanvasView(
     private val pagePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
     private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xffcfd4de.toInt() }
     private val templatePaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val identityTransform = Matrix()
     private val selectedBoundsPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xff5274e7.toInt()
         style = Paint.Style.STROKE
@@ -558,7 +552,7 @@ private class PaperCanvasView(
         } else if (document.pdfPath == null) {
             drawPageTemplate(canvas, document.template, document.widthPoints, document.heightPoints, templatePaint)
         }
-        strokes.forEach { stroke -> renderer.draw(stroke.stroke, canvas, identityTransform) }
+        strokes.forEach { stroke -> renderer.draw(canvas, stroke.stroke, transform.worldToView) }
         drawSelectedBounds(canvas)
         drawGesture(canvas)
         canvas.restore()

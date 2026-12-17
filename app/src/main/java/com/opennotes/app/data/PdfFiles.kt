@@ -148,7 +148,7 @@ object PdfFiles {
                 } else {
                     drawTemplate(canvas, loaded.page)
                 }
-                loaded.strokes.forEach { stroke -> renderer.draw(stroke.stroke, canvas, identity) }
+                loaded.strokes.forEach { stroke -> renderer.draw(canvas, stroke.stroke, identity) }
                 pdf.finishPage(outputPage)
             }
             FileOutputStream(outputFile).use(pdf::writeTo)

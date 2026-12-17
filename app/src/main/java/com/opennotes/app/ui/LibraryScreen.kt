@@ -80,7 +80,7 @@ class LibraryScreen(
             textSize = 14f
             setTextColor(UiColors.text)
             setHintTextColor(UiColors.muted)
-            singleLine = true
+            setSingleLine(true)
             setPadding(context.dp(16), 0, context.dp(16), 0)
             background = roundedBackground(Color.WHITE, context.dp(14).toFloat(), UiColors.line, context.dp(1))
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
@@ -114,7 +114,13 @@ class LibraryScreen(
         val content = FrameLayout(context)
         content.addView(cards, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         content.addView(emptyState, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        scroll.addView(content, ScrollView.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        scroll.addView(
+            content,
+            FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
         addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = context.dp(8) })
 
         val footer = bodyText(context, "Saved on this device  ·  Works offline", 12f).apply {
@@ -335,7 +341,7 @@ private class PaperThumbnail(
         } else {
             drawPageTemplate(canvas, page?.page?.template ?: PageTemplates.DOTS, pageWidth, pageHeight, templatePaint)
         }
-        page?.strokes?.forEach { renderer.draw(it.stroke, canvas, Matrix()) }
+        page?.strokes?.forEach { renderer.draw(canvas, it.stroke, transform) }
         canvas.restore()
 
         val label = if (page == null) "NOTEBOOK" else "PAGE ${page.page.pageNumber}"

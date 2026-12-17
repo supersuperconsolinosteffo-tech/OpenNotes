@@ -133,7 +133,13 @@ internal class EditorScreen(
         }
         railScroll.isFillViewport = true
         railScroll.overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
-        railScroll.addView(pageRail, ScrollView.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        railScroll.addView(
+            pageRail,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
         workspace.addView(railScroll, LayoutParams(context.dp(88), LayoutParams.MATCH_PARENT))
         workspace.addView(pageSurface, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
         addView(workspace, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
@@ -210,7 +216,13 @@ internal class EditorScreen(
         }
         row.addView(deleteSelection, LayoutParams(LayoutParams.WRAP_CONTENT, context.dp(38)))
         selectionDeleteChip = deleteSelection
-        scroller.addView(row, HorizontalScrollView.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
+        scroller.addView(
+            row,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
         return scroller
     }
 

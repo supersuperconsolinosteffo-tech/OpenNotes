@@ -85,13 +85,13 @@ object StrokeGeometry {
         val abD = cross(a, b, d)
         val cdA = cross(c, d, a)
         val cdB = cross(c, d, b)
-        if (((abC > 0 && abD < 0) || (abC < 0 && abD > 0)) &&
-            ((cdA > 0 && cdB < 0) || (cdA < 0 && cdB > 0))
+        if (((abC > 0f && abD < 0f) || (abC < 0f && abD > 0f)) &&
+            ((cdA > 0f && cdB < 0f) || (cdA < 0f && cdB > 0f))
         ) return true
-        return (abC == 0 && distanceToSegmentSquared(c, a, b) < 0.0001f) ||
-            (abD == 0 && distanceToSegmentSquared(d, a, b) < 0.0001f) ||
-            (cdA == 0 && distanceToSegmentSquared(a, c, d) < 0.0001f) ||
-            (cdB == 0 && distanceToSegmentSquared(b, c, d) < 0.0001f)
+        return (abC == 0f && distanceToSegmentSquared(c, a, b) < 0.0001f) ||
+            (abD == 0f && distanceToSegmentSquared(d, a, b) < 0.0001f) ||
+            (cdA == 0f && distanceToSegmentSquared(a, c, d) < 0.0001f) ||
+            (cdB == 0f && distanceToSegmentSquared(b, c, d) < 0.0001f)
     }
 
     private fun cross(a: PagePoint, b: PagePoint, c: PagePoint): Float =
