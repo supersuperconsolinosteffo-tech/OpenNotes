@@ -3,6 +3,7 @@ package com.opennotes.app.data
 import android.content.ContentValues
 import android.content.Context
 import android.content.ContextWrapper
+import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteConstraintException
 import android.database.sqlite.SQLiteDatabase
 import androidx.ink.storage.decode
@@ -33,13 +34,13 @@ class NotebookRepositoryInstrumentedTest {
 
     @Before
     fun setUp() {
-        // The instrumentation APK context isolates its database, but has no Application of its own.
-        // Expose that same context as an application context for SQLiteOpenHelper.
-        val instrumentationContext = InstrumentationRegistry.getInstrumentation().context
-        appContext = InstrumentationDatabaseContext(instrumentationContext)
+        // Use a dedicated target-app database file; the wrapper redirects the repository's default
+        // opennotes.db name so these persistence tests never touch a user's notebook database.
+        val targetContext = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
+        appContext = TestDatabaseContext(targetContext)
         val databaseDirectory = checkNotNull(appContext.getDatabasePath(DATABASE_NAME).parentFile)
         check(databaseDirectory.isDirectory || databaseDirectory.mkdirs()) {
-            "Could not create the instrumentation database directory: $databaseDirectory"
+            "Could not create the isolated test database directory: $databaseDirectory"
         }
         synchronized(sharedRepositoryLock) {
             if (sharedRepository == null) {
@@ -270,13 +271,36 @@ class NotebookRepositoryInstrumentedTest {
     }
 
     private companion object {
-        const val DATABASE_NAME = "opennotes.db"
+        const val DATABASE_NAME = "opennotes.instrumentation-test.db"
         const val TIMEOUT_SECONDS = 15L
         val sharedRepositoryLock = Any()
         var sharedRepository: NotebookRepository? = null
     }
 
-    private class InstrumentationDatabaseContext(base: Context) : ContextWrapper(base) {
+    private class TestDatabaseContext(base: Context) : ContextWrapper(base) {
         override fun getApplicationContext(): Context = this
+
+        override fun getDatabasePath(name: String) =
+            baseContext.getDatabasePath(testDatabaseName(name))
+
+        override fun openOrCreateDatabase(
+            name: String,
+            mode: Int,
+            factory: SQLiteDatabase.CursorFactory?,
+        ): SQLiteDatabase = baseContext.openOrCreateDatabase(testDatabaseName(name), mode, factory)
+
+        override fun openOrCreateDatabase(
+            name: String,
+            mode: Int,
+            factory: SQLiteDatabase.CursorFactory?,
+            errorHandler: DatabaseErrorHandler?,
+        ): SQLiteDatabase =
+            baseContext.openOrCreateDatabase(testDatabaseName(name), mode, factory, errorHandler)
+
+        override fun deleteDatabase(name: String): Boolean =
+            baseContext.deleteDatabase(testDatabaseName(name))
+
+        private fun testDatabaseName(name: String): String =
+            if (name == "opennotes.db") "opennotes.instrumentation-test.db" else name
     }
 }
