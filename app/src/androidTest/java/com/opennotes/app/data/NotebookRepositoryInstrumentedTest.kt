@@ -35,7 +35,12 @@ class NotebookRepositoryInstrumentedTest {
     fun setUp() {
         // The instrumentation APK context isolates its database, but has no Application of its own.
         // Expose that same context as an application context for SQLiteOpenHelper.
-        appContext = InstrumentationDatabaseContext(InstrumentationRegistry.getInstrumentation().context)
+        val instrumentationContext = InstrumentationRegistry.getInstrumentation().context
+        appContext = InstrumentationDatabaseContext(instrumentationContext)
+        val databaseDirectory = checkNotNull(appContext.getDatabasePath(DATABASE_NAME).parentFile)
+        check(databaseDirectory.isDirectory || databaseDirectory.mkdirs()) {
+            "Could not create the instrumentation database directory: $databaseDirectory"
+        }
         synchronized(sharedRepositoryLock) {
             if (sharedRepository == null) {
                 appContext.deleteDatabase(DATABASE_NAME)
