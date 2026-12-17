@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">OpenNotes</string>
+    <string name="share_chooser">Share OpenNotes PDF</string>
+</resources>
