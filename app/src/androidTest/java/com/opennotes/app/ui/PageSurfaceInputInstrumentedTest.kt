@@ -1,9 +1,9 @@
 package com.opennotes.app.ui
 
 import android.content.Intent
-import android.graphics.MotionEvent
 import android.os.SystemClock
 import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import androidx.ink.authoring.InProgressStrokesView
@@ -273,16 +273,18 @@ class PageSurfaceInputInstrumentedTest {
         (field.get(surface) as InProgressStrokesView).hasUnfinishedStrokes()
     }
 
-    private fun onMain(action: () -> Unit) {
+    private fun <T : Any> onMain(action: () -> T): T {
+        val result = AtomicReference<T?>()
         val failure = AtomicReference<Throwable?>(null)
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             try {
-                action()
+                result.set(action())
             } catch (error: Throwable) {
                 failure.set(error)
             }
         }
         failure.get()?.let { throw AssertionError("UI-thread test action failed", it) }
+        return checkNotNull(result.get()) { "UI-thread action did not return a value" }
     }
 
     private companion object {
