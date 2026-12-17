@@ -38,8 +38,20 @@ jobs:
           accept-android-sdk-licenses: true
           log-accepted-android-sdk-licenses: false
 
+      - name: Report Android SDK package availability
+        run: |
+          set -o pipefail
+          echo 'Relevant installed/available Android SDK packages:'
+          sdkmanager --list | grep -E 'Installed packages:|Available Packages:|platforms;android-37(\.0)?|build-tools;37\.0\.0|platform-tools'
+
       - name: Install project Android SDK packages
-        run: sdkmanager --install "platforms;android-37" "build-tools;37.0.0" "platform-tools"
+        run: |
+          set -o pipefail
+          sdkmanager --install \
+            "platforms;android-37.0" \
+            "build-tools;37.0.0" \
+            "platform-tools" \
+            2>&1 | tee "$RUNNER_TEMP/sdkmanager-install.log"
 
       - name: Set up Gradle dependency cache
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
@@ -85,8 +97,20 @@ jobs:
           accept-android-sdk-licenses: true
           log-accepted-android-sdk-licenses: false
 
+      - name: Report Android SDK package availability
+        run: |
+          set -o pipefail
+          echo 'Relevant installed/available Android SDK packages:'
+          sdkmanager --list | grep -E 'Installed packages:|Available Packages:|platforms;android-37(\.0)?|build-tools;37\.0\.0|platform-tools'
+
       - name: Install project Android SDK packages
-        run: sdkmanager --install "platforms;android-37" "build-tools;37.0.0" "platform-tools"
+        run: |
+          set -o pipefail
+          sdkmanager --install \
+            "platforms;android-37.0" \
+            "build-tools;37.0.0" \
+            "platform-tools" \
+            2>&1 | tee "$RUNNER_TEMP/sdkmanager-install.log"
 
       - name: Set up Gradle dependency cache
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
