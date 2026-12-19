@@ -3,21 +3,17 @@ package com.opennotes.app
 import android.app.AlertDialog
 import android.content.ClipData
 import android.content.Intent
-import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
 import android.text.InputType
-import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.RadioGroup
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.ComponentActivity
@@ -31,15 +27,12 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
 import com.opennotes.app.data.NotebookRepository
 import com.opennotes.app.data.NotebookSummary
-import com.opennotes.app.data.PageTemplates
 import com.opennotes.app.data.PdfFiles
 import com.opennotes.app.ui.EditorScreen
 import com.opennotes.app.ui.LibraryScreen
+import com.opennotes.app.ui.NotebookCreationDialog
 import com.opennotes.app.ui.UiColors
-import com.opennotes.app.ui.bodyText
 import com.opennotes.app.ui.dp
-import com.opennotes.app.ui.titleText
-import com.opennotes.app.ui.verticalColumn
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executors
@@ -101,6 +94,9 @@ class MainActivity : ComponentActivity() {
             onImportPdf = { pdfImportLauncher.launch(arrayOf("application/pdf")) },
             onOpen = { openNotebook(it.id) },
             onRename = ::showRenameDialog,
+            onExport = { requestExport(it.id, it.title) },
+            onSettings = ::showSettingsDialog,
+            onError = ::showToast,
         )
         libraryScreen = library
         setRoot(library)
@@ -128,61 +124,25 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showCreateNotebookDialog() {
-        val content = verticalColumn(this).apply {
-            setPadding(dp(20), dp(6), dp(20), 0)
-        }
-        val title = EditText(this).apply {
-            hint = "Notebook name"
-            setText("My notebook")
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-        }
-        content.addView(title, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
-        content.addView(bodyText(this, "Choose a page style", 13f), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)).apply {
-            topMargin = dp(8)
-        })
-        val radioGroup = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
-        val templates = listOf(
-            "Dotted" to PageTemplates.DOTS,
-            "Ruled" to PageTemplates.RULED,
-            "Graph" to PageTemplates.GRAPH,
-            "Blank" to PageTemplates.BLANK,
-        )
-        templates.forEachIndexed { index, (label, value) ->
-            radioGroup.addView(RadioButton(this).apply {
-                text = label
-                tag = value
-                isChecked = index == 0
-                setTextColor(UiColors.text)
-                textSize = 14f
-                minHeight = dp(40)
-            })
-        }
-        content.addView(radioGroup)
-
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("New notebook")
-            .setView(content)
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Create", null)
-            .create()
-        dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val name = title.text?.toString()?.trim().orEmpty()
-                if (name.isEmpty()) {
-                    title.error = "Enter a notebook name"
-                    return@setOnClickListener
-                }
-                val template = radioGroup.findViewById<RadioButton>(radioGroup.checkedRadioButtonId)
-                    ?.tag as? String ?: PageTemplates.DOTS
-                dialog.dismiss()
-                repository.createNotebook(name, template) { result ->
-                    result.onSuccess(::openNotebook)
-                        .onFailure { showToast("Could not create the notebook: ${it.message ?: "storage error"}") }
-                }
+        NotebookCreationDialog.show(this) { title, template, width, height ->
+            repository.createNotebook(title, template, width, height) { result ->
+                result.onSuccess(::openNotebook)
+                    .onFailure { showToast("Could not create the notebook: ${it.message ?: "storage error"}") }
             }
         }
-        dialog.show()
+    }
+
+    private fun showSettingsDialog() {
+        AlertDialog.Builder(this)
+            .setTitle("OpenNotes settings")
+            .setMessage(
+                "Your notebooks are stored on this device and work offline.\n\n" +
+                    "Writing is S Pen only by default. To allow finger ink, open a notebook and enable Finger in the toolbar. " +
+                    "Palm rejection is app-managed and should be checked on your Galaxy Tab before relying on it.\n\n" +
+                    "Use the notebook menu to export or share a PDF copy.",
+            )
+            .setPositiveButton("Done", null)
+            .show()
     }
 
     private fun showRenameDialog(notebook: NotebookSummary) {

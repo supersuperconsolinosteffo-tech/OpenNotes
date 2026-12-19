@@ -21,6 +21,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -196,6 +197,149 @@ class NotebookRepositoryInstrumentedTest {
         val loaded = checkNotNull(loadResult.get()).getOrThrow()
         assertEquals(1, loaded.strokes.size)
         assertEquals(second.id, loaded.strokes.single().id)
+    }
+
+    @Test
+    fun testFavoriteTrashAndRestoreCollectionsKeepNotebookRowsConsistent() {
+        val favoriteId = awaitResult { repository.createNotebook("Favorites row", PageTemplates.DOTS, it) }.getOrThrow()
+        val regularId = awaitResult { repository.createNotebook("Regular row", PageTemplates.RULED, it) }.getOrThrow()
+
+        awaitResult { repository.setFavorite(favoriteId, true, it) }.getOrThrow()
+        val favorites = awaitResult { repository.listNotebooks(LibraryCollection.FAVORITES, it) }.getOrThrow()
+        assertTrue(favorites.any { it.id == favoriteId && it.isFavorite })
+        assertFalse(favorites.any { it.id == regularId })
+
+        awaitResult { repository.moveNotebookToTrash(favoriteId, it) }.getOrThrow()
+        val documents = awaitResult { repository.listNotebooks(LibraryCollection.DOCUMENTS, it) }.getOrThrow()
+        val trash = awaitResult { repository.listNotebooks(LibraryCollection.TRASH, it) }.getOrThrow()
+        assertFalse(documents.any { it.id == favoriteId })
+        assertTrue(trash.any { it.id == favoriteId && it.trashedAt != null })
+        assertFalse(awaitResult { repository.listNotebooks(LibraryCollection.FAVORITES, it) }.getOrThrow().any { it.id == favoriteId })
+
+        awaitResult { repository.restoreNotebook(favoriteId, it) }.getOrThrow()
+        val restored = awaitResult { repository.listNotebooks(LibraryCollection.DOCUMENTS, it) }.getOrThrow()
+        assertTrue(restored.any { it.id == favoriteId && it.isFavorite && it.trashedAt == null })
+    }
+
+    @Test
+    fun testNotebookDuplicateCopiesPageInkAndEditableObjectsWithNewIds() {
+        val notebookId = awaitResult {
+            repository.createNotebook("Duplicate source", PageTemplates.CORNELL, 595f, 842f, it)
+        }.getOrThrow()
+        val sourcePageId = checkNotNull(awaitResult { repository.notebook(notebookId, it) }.getOrThrow()).firstPageId
+        val stroke = newStroke(position = 0, xOffset = 22f)
+        val objectRecord = StoredObject(
+            type = "text",
+            position = 0,
+            x = 30f,
+            y = 40f,
+            width = 200f,
+            height = 80f,
+            payload = "Copied with the page",
+        )
+        awaitResult { repository.appendStrokes(sourcePageId, listOf(stroke), it) }.getOrThrow()
+        awaitResult { repository.addObjects(sourcePageId, listOf(objectRecord), it) }.getOrThrow()
+        awaitResult { repository.addPage(notebookId, PageTemplates.GRAPH, 595f, 842f, it) }.getOrThrow()
+
+        val duplicateId = awaitResult { repository.duplicateNotebook(notebookId, it) }.getOrThrow()
+        val duplicate = checkNotNull(awaitResult { repository.notebook(duplicateId, it) }.getOrThrow())
+        assertEquals(2, duplicate.pageCount)
+        assertEquals(PageTemplates.CORNELL, duplicate.firstTemplate)
+        assertEquals(595f, awaitResult { repository.loadPage(duplicate.firstPageId, it) }.getOrThrow().page.widthPoints, 0.001f)
+
+        val copied = awaitResult { repository.loadPage(duplicate.firstPageId, it) }.getOrThrow()
+        val source = awaitResult { repository.loadPage(sourcePageId, it) }.getOrThrow()
+        assertEquals(1, copied.strokes.size)
+        assertNotEquals(stroke.id, copied.strokes.single().id)
+        assertTrue(checkNotNull(source.strokes.single().encodedInputs).contentEquals(checkNotNull(copied.strokes.single().encodedInputs)))
+        assertEquals(1, copied.objects.size)
+        assertNotEquals(objectRecord.id, copied.objects.single().id)
+        assertEquals(objectRecord.payload, copied.objects.single().payload)
+    }
+
+    @Test
+    fun testReplacePageContentAtomicallyReplacesInkAndEditableObjects() {
+        val pageId = createPage()
+        val originalStroke = newStroke(position = 0, xOffset = 12f)
+        val originalObject = StoredObject(
+            type = "text",
+            position = 0,
+            x = 20f,
+            y = 30f,
+            width = 140f,
+            height = 50f,
+            payload = "Original",
+        )
+        awaitResult { repository.appendStrokes(pageId, listOf(originalStroke), it) }.getOrThrow()
+        awaitResult { repository.addObjects(pageId, listOf(originalObject), it) }.getOrThrow()
+
+        val replacementStroke = newStroke(position = 8, xOffset = 52f)
+        val replacementObject = StoredObject(
+            type = "shape",
+            position = 0,
+            x = 44f,
+            y = 48f,
+            width = 96f,
+            height = 72f,
+            payload = "ellipse",
+        )
+        awaitResult {
+            repository.replacePageContent(pageId, PageContent(listOf(replacementStroke), listOf(replacementObject)), it)
+        }.getOrThrow()
+
+        val loaded = awaitResult { repository.loadPage(pageId, it) }.getOrThrow()
+        assertEquals(listOf(replacementStroke.id), loaded.strokes.map { it.id })
+        assertEquals(0, loaded.strokes.single().position)
+        assertEquals(listOf("ellipse"), loaded.objects.map { it.payload })
+        assertFalse(loaded.objects.any { it.id == originalObject.id })
+        assertFalse(loaded.strokes.any { it.id == originalStroke.id })
+    }
+
+    @Test
+    fun invalidShapeObjectIsRejectedWithoutPartiallyAddingValidObjects() {
+        val pageId = createPage()
+        val valid = StoredObject(
+            type = "text",
+            position = 0,
+            x = 20f,
+            y = 30f,
+            width = 140f,
+            height = 50f,
+            payload = "Valid",
+        )
+        val invalid = StoredObject(
+            type = "shape",
+            position = 1,
+            x = 30f,
+            y = 40f,
+            width = 60f,
+            height = 70f,
+            payload = "not-a-shape",
+        )
+
+        val result = awaitResult { repository.addObjects(pageId, listOf(valid, invalid), it) }
+
+        assertTrue("unsupported shape records must be rejected", result.isFailure)
+        assertTrue(awaitResult { repository.loadPage(pageId, it) }.getOrThrow().objects.isEmpty())
+    }
+
+    @Test
+    fun testPageDuplicateDeleteBookmarkAndOrderingOperations() {
+        val notebookId = awaitResult { repository.createNotebook("Page tools", PageTemplates.DOTS, it) }.getOrThrow()
+        val firstId = checkNotNull(awaitResult { repository.notebook(notebookId, it) }.getOrThrow()).firstPageId
+        val secondId = awaitResult { repository.addPage(notebookId, PageTemplates.RULED, 595f, 842f, it) }.getOrThrow()
+        awaitResult { repository.setPageBookmark(secondId, true, it) }.getOrThrow()
+        val thirdId = awaitResult { repository.duplicatePage(secondId, it) }.getOrThrow()
+        awaitResult { repository.movePage(thirdId, 0, it) }.getOrThrow()
+
+        var pages = awaitResult { repository.pages(notebookId, it) }.getOrThrow()
+        assertEquals(thirdId, pages.first().id)
+        assertTrue(pages.any { it.id == secondId && it.isBookmarked })
+        awaitResult { repository.deletePage(secondId, it) }.getOrThrow()
+        pages = awaitResult { repository.pages(notebookId, it) }.getOrThrow()
+        assertEquals(2, pages.size)
+        assertEquals(listOf(1, 2), pages.map { it.pageNumber })
+        assertTrue(pages.any { it.id == firstId })
     }
 
     private fun createPage(): String = createNotebookWithPage().second

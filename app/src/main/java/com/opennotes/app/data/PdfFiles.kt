@@ -146,9 +146,16 @@ object PdfFiles {
                         background.recycle()
                     }
                 } else {
-                    drawTemplate(canvas, loaded.page)
+                    PaperTemplateRenderer.draw(
+                        canvas,
+                        loaded.page.template,
+                        width.toFloat(),
+                        height.toFloat(),
+                        loaded.page.backgroundColor,
+                    )
                 }
                 loaded.strokes.forEach { stroke -> renderer.draw(canvas, stroke.stroke, identity) }
+                loaded.objects.forEach { PageObjectRenderer.draw(canvas, it) }
                 pdf.finishPage(outputPage)
             }
             FileOutputStream(outputFile).use(pdf::writeTo)
@@ -159,54 +166,6 @@ object PdfFiles {
             pdf.close()
         }
         return outputFile
-    }
-
-    private fun drawTemplate(canvas: Canvas, page: NotePage) {
-        val step = when (page.template) {
-            PageTemplates.DOTS -> 18f
-            PageTemplates.RULED -> 28f
-            PageTemplates.GRAPH -> 18f
-            else -> return
-        }
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = when (page.template) {
-                PageTemplates.DOTS -> 0xffd5dce8.toInt()
-                else -> 0xffe0e5ed.toInt()
-            }
-            strokeWidth = 0.7f
-        }
-        when (page.template) {
-            PageTemplates.DOTS -> {
-                var y = 30f
-                while (y < page.heightPoints) {
-                    var x = 30f
-                    while (x < page.widthPoints) {
-                        canvas.drawCircle(x, y, 0.7f, paint)
-                        x += step
-                    }
-                    y += step
-                }
-            }
-            PageTemplates.RULED -> {
-                var y = 30f
-                while (y < page.heightPoints) {
-                    canvas.drawLine(36f, y, page.widthPoints - 28f, y, paint)
-                    y += step
-                }
-            }
-            PageTemplates.GRAPH -> {
-                var x = 30f
-                while (x < page.widthPoints) {
-                    canvas.drawLine(x, 0f, x, page.heightPoints, paint)
-                    x += step
-                }
-                var y = 30f
-                while (y < page.heightPoints) {
-                    canvas.drawLine(0f, y, page.widthPoints, y, paint)
-                    y += step
-                }
-            }
-        }
     }
 
     private const val MAX_IMPORT_BYTES = 512L * 1024L * 1024L

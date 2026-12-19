@@ -14,6 +14,7 @@ import com.opennotes.app.MainActivity
 import com.opennotes.app.data.LoadedPage
 import com.opennotes.app.data.NotePage
 import com.opennotes.app.data.PageTemplates
+import com.opennotes.app.data.StoredObject
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.max
@@ -31,6 +32,7 @@ class PageSurfaceInputInstrumentedTest {
     private lateinit var activity: MainActivity
     private lateinit var surface: PageSurface
     private val childTouchEvents = AtomicInteger()
+    private val createdObject = AtomicReference<StoredObject?>(null)
     private var downTime = 0L
     private var lastEventTime = 0L
 
@@ -48,6 +50,7 @@ class PageSurfaceInputInstrumentedTest {
                 renderer = CanvasStrokeRenderer.create(),
                 onFinishedStrokes = { _, _ -> },
                 onEraseStrokes = { _, _ -> },
+                onAddObject = { _, item -> createdObject.set(item) },
                 onSelectionChanged = {},
                 onSavedStatus = {},
             )
@@ -199,6 +202,26 @@ class PageSurfaceInputInstrumentedTest {
         assertFalse("FLAG_CANCELED on the active pointer must cancel rather than finish", hasUnfinishedInk())
         dispatch(MotionEvent.ACTION_UP, listOf(finger))
         assertEquals(0, childTouchEvents.get())
+    }
+
+    @Test
+    fun shapeToolCreatesPageSpaceObjectsFromStylusGestures() {
+        onMain {
+            createdObject.set(null)
+            surface.setShapeType("ellipse")
+            surface.setTool(PageTool.SHAPE)
+        }
+        val stylus = Pointer(id = 21, toolType = MotionEvent.TOOL_TYPE_STYLUS, x = CENTER, y = CENTER)
+        dispatch(MotionEvent.ACTION_DOWN, listOf(stylus), startsGesture = true)
+        dispatch(MotionEvent.ACTION_MOVE, listOf(stylus.copy(x = CENTER + 45f, y = CENTER + 32f)))
+        dispatch(MotionEvent.ACTION_UP, listOf(stylus.copy(x = CENTER + 45f, y = CENTER + 32f)))
+
+        val created = checkNotNull(createdObject.get())
+        assertEquals("shape", created.type)
+        assertEquals("ellipse", created.payload)
+        assertTrue(created.width > 0f)
+        assertTrue(created.height > 0f)
+        assertFalse(hasUnfinishedInk())
     }
 
     private data class Pointer(
