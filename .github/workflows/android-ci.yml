@@ -1,0 +1,185 @@
+name: Android CI
+
+on:
+  push:
+    branches:
+      - development
+  pull_request:
+    branches:
+      - development
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  debug-build-and-unit-tests:
+    name: Debug build and unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK command-line tools
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          cmdline-tools-version: '15859902'
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+
+      - name: Report Android SDK package availability
+        run: |
+          set -o pipefail
+          echo 'Relevant installed/available Android SDK packages:'
+          sdkmanager --list | grep -E 'Installed packages:|Available Packages:|platforms;android-37(\.0)?|build-tools;37\.0\.0|platform-tools'
+
+      - name: Install project Android SDK packages
+        run: |
+          set -o pipefail
+          sdkmanager --install \
+            "platforms;android-37.0" \
+            "build-tools;37.0.0" \
+            "platform-tools" \
+            2>&1 | tee "$RUNNER_TEMP/sdkmanager-install.log"
+
+      - name: Set up Gradle dependency cache
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-provider: basic
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+          validate-wrappers: true
+
+      - name: Compile Android-test Kotlin sources
+        id: compile-android-test
+        run: |
+          set +e
+          ./gradlew --no-daemon --stacktrace :app:compileDebugAndroidTestKotlin > "$RUNNER_TEMP/android-test-compile.log" 2>&1
+          gradle_status=$?
+          cat "$RUNNER_TEMP/android-test-compile.log"
+          exit "$gradle_status"
+
+      - name: Report Android-test compilation result
+        if: always()
+        env:
+          COMPILE_OUTCOME: ${{ steps.compile-android-test.outcome }}
+          COMPILE_LOG: ${{ runner.temp }}/android-test-compile.log
+        run: python3 .github/scripts/report_android_instrumentation.py --compile-only
+
+      - name: Run unit tests
+        run: ./gradlew --no-daemon :app:testDebugUnitTest
+
+      - name: Assemble debug APK
+        id: assemble-debug
+        run: ./gradlew --no-daemon :app:assembleDebug
+
+      - name: Upload debug APK
+        if: ${{ !cancelled() && steps.assemble-debug.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: opennotes-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  connected-android-tests:
+    name: Instrumentation tests on Android API 36
+    needs: debug-build-and-unit-tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK command-line tools
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          cmdline-tools-version: '15859902'
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+
+      - name: Report Android SDK package availability
+        run: |
+          set -o pipefail
+          echo 'Relevant installed/available Android SDK packages:'
+          sdkmanager --list | grep -E 'Installed packages:|Available Packages:|platforms;android-37(\.0)?|build-tools;37\.0\.0|platform-tools'
+
+      - name: Install project Android SDK packages
+        run: |
+          set -o pipefail
+          sdkmanager --install \
+            "platforms;android-37.0" \
+            "build-tools;37.0.0" \
+            "platform-tools" \
+            2>&1 | tee "$RUNNER_TEMP/sdkmanager-install.log"
+
+      - name: Set up Gradle dependency cache
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-provider: basic
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+          validate-wrappers: true
+
+      - name: Compile Android-test Kotlin sources
+        id: compile-android-test
+        run: |
+          set +e
+          ./gradlew --no-daemon --stacktrace :app:compileDebugAndroidTestKotlin > "$RUNNER_TEMP/android-test-compile.log" 2>&1
+          gradle_status=$?
+          cat "$RUNNER_TEMP/android-test-compile.log"
+          exit "$gradle_status"
+
+      - name: Enable KVM for the Android emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run instrumentation tests in an API 36 emulator
+        id: run-instrumentation
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash .github/scripts/run_connected_android_tests.sh
+
+      - name: Summarize instrumentation results and emulator cleanup
+        if: always()
+        env:
+          COMPILE_OUTCOME: ${{ steps.compile-android-test.outcome }}
+          COMPILE_LOG: ${{ runner.temp }}/android-test-compile.log
+          CONNECTED_OUTCOME: ${{ steps.run-instrumentation.outcome }}
+          CONNECTED_LOG: ${{ runner.temp }}/connected-android-tests.log
+          RESULTS_DIR: app/build/outputs/androidTest-results/connected
+        run: python3 .github/scripts/report_android_instrumentation.py
+
+      - name: Upload instrumentation test results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-instrumentation-test-results
+          path: |
+            app/build/outputs/androidTest-results/connected/
+            app/build/reports/androidTests/connected/
+          if-no-files-found: warn
+          retention-days: 14
