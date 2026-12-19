@@ -251,7 +251,7 @@ class LibraryScreen(
         fun visit(group: ViewGroup) {
             for (index in 0 until group.childCount) {
                 val child = group.getChildAt(index)
-                if (child.tag is LibraryCollection) {
+                if (child is TextView && child.tag is LibraryCollection) {
                     val selected = child.tag == collection
                     child.background = roundedBackground(if (selected) 0xff283d69.toInt() else Color.TRANSPARENT, context.dp(11).toFloat())
                     child.setTextColor(Color.WHITE)

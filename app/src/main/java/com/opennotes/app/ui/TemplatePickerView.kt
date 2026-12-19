@@ -9,6 +9,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.GridLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -79,7 +80,10 @@ class TemplatePickerView(
             clipToPadding = false
             setPadding(0, 0, 0, context.dp(6))
         }
-        gridScroll.addView(grid, ScrollView.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        gridScroll.addView(
+            grid,
+            android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+        )
         addView(gridScroll, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         selectCategory("All")
     }
@@ -203,7 +207,7 @@ object NotebookCreationDialog {
         onCreate: (title: String, template: String, width: Float, height: Float) -> Unit,
     ) {
         val content = LinearLayout(context).apply {
-            orientation = VERTICAL
+            orientation = LinearLayout.VERTICAL
             setPadding(context.dp(20), context.dp(6), context.dp(20), 0)
         }
         val title = android.widget.EditText(context).apply {
@@ -214,7 +218,7 @@ object NotebookCreationDialog {
             setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
             background = roundedBackground(0xfff4f5f8.toInt(), context.dp(10).toFloat())
         }
-        content.addView(title, LayoutParams(LayoutParams.MATCH_PARENT, context.dp(48)))
+        content.addView(title, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, context.dp(48)))
         content.addView(TextView(context).apply {
             text = "Page size"
             textSize = 12f
@@ -229,9 +233,9 @@ object NotebookCreationDialog {
             )
             setSelection(0)
         }
-        content.addView(sizeSpinner, LayoutParams(LayoutParams.MATCH_PARENT, context.dp(42)))
+        content.addView(sizeSpinner, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, context.dp(42)))
         val picker = TemplatePickerView(context, PageTemplates.DOTS)
-        content.addView(picker, LayoutParams(LayoutParams.MATCH_PARENT, context.dp(345)).apply {
+        content.addView(picker, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, context.dp(345)).apply {
             topMargin = context.dp(4)
         })
 
